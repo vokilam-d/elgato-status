@@ -1,5 +1,5 @@
 {
-  "name": "wave-status",
+  "name": "elgato-status",
   "version": "1.0.0",
   "description": "Elgato Wave Link 3 mic MUTED / LIVE indicator",
   "main": "server.js",

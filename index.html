@@ -17,20 +17,18 @@
     .msg time { color: #888; font-size: 11px; }
     .msg pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; }
     .sys { color: #e0b050; }
-    #mic { margin: 16px; padding: 48px 16px; border-radius: 16px; text-align: center;
-           font: 800 clamp(48px, 14vw, 160px)/1 system-ui, sans-serif; letter-spacing: 0.05em;
-           background: #333; color: #888; transition: background 0.15s; }
-    #mic.live { background: #1f9d45; color: #fff; }
-    #mic.muted { background: #c62828; color: #fff; }
+    #mic { padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #555; }
+    #mic.live { background: #1f7a3a; }
+    #mic.muted { background: #8a2b2b; }
   </style>
 </head>
 <body>
   <header>
     <strong>Wave Link</strong>
     <span id="status">connecting…</span>
+    <span id="mic">—</span>
     <button id="clear">Clear</button>
   </header>
-  <div id="mic">—</div>
   <div id="log"></div>
   <script src="script.js"></script>
 </body>
