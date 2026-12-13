@@ -226,6 +226,30 @@ Wave Link installed.
 3. ~~**The D1 mini's USB chip.**~~ Resolved (2026-12-13): it's an **FTDI FT232R**, supported
    by macOS out of the box. It shows up through the monitor's hub as
    `/dev/cu.usbserial-A5069RR4`.
+4. **Open issue: FTDI driver CPU (found 2026-12-13).** While the port is open, Apple's FTDI
+   driver (`com.apple.DriverKit-AppleUSBFTDI`) uses **~28% CPU** on the Intel bench Mac, and the
+   fans spin up.
+   - It's the same with the port merely held open and no traffic, so it's the FT232R's constant
+     status packets, not the agent (which uses ~0%).
+   - Closing the port between messages isn't an option, because opening it resets the board.
+   - The agent on the bench Mac is stopped until this is settled.
+   - **Ordered (2026-12-13): WeMos D1 mini v4, ESP8266, USB-C, CH340C** (Prom, 199 ₴), to
+     replace the FTDI board. Until it arrives, bring-up continues on the FTDI board (start the
+     agent only while testing: `./agent/install.sh`, then `./agent/uninstall.sh`).
+     - When it arrives: flash it with the same `arduino-cli upload` (new `/dev/cu.usbserial-*`
+       port; with Apple's CH340 driver the suffix may depend on the USB port, which is fine since
+       the agent finds the board by pattern + `?` handshake).
+     - Then measure the driver CPU with the port open, as above. Expected near 0, since the
+       CH340 sends nothing while idle.
+     - Re-check the USB-C → USB-C cable: the CC resistors may differ on this board.
+   - **Next:** measure on the Apple Silicon target Mac (hold the port open for 15 s and read the
+     driver's CPU in `top`).
+     - Low: the FTDI board would do, but the CH340 board is ordered anyway.
+     - High: switch to the **CH340 D1 mini** (CH340C/G). The firmware, agent and wiring stay the
+       same; the port becomes another `/dev/cu.usbserial-*`.
+     - CH9102 is the fallback: it shows up as `/dev/cu.usbmodem*` (needs a `portPattern`
+       change) and has more Mac flashing reports.
+     - FTDI's own driver (v1.5.0, 2022) is the last resort: reportedly broken on macOS 26+.
 
 ## Milestones
 
