@@ -4,6 +4,8 @@ Goal: a 12 V LED strip at the desk that lights up when the Elgato Wave:3 mic is 
 (not muted), driven by a Wemos D1 mini over USB, with nothing to start manually on the Mac after
 a reboot.
 
+**Status (2026-12-13):** all parts in hand. Start at [Next steps](#next-steps).
+
 ## What we already know (tested on this Mac, 2026-11-21)
 
 - macOS itself exposes the Wave:3 hardware mute (tapping the top of the mic) as the standard
@@ -72,7 +74,7 @@ a reboot.
 - **Female barrel jack with screw terminals**, so the adapter's cable doesn't need cutting.
 - **Logic-level MOSFET** on the strip's negative side, driven by D5 with PWM so brightness is set
   in firmware.
-  - Use: an **AO3400** or **D4184** module, or a bare **IRLZ44N** + 10 kΩ gate pull-down.
+  - Bought: a **D4184 (XY-MOS)** module. See *Parts status*.
   - Avoid: **IRF520** modules, which barely turn on from the ESP8266's 3.3 V.
 - **USB-C data cable** from the D1 mini to the Mac or monitor (some cheap cables are
   charge-only).
@@ -98,8 +100,8 @@ The 12 V side never connects to the D1 mini except through the shared ground.
 
 ### Assembly notes
 
-1. Check the barrel jack's + / − with a multimeter, or by its markings, before connecting the
-   strip.
+1. Check the barrel jack's + / − by its markings and a quick direct strip test (step 5 under
+   *Next steps*) before wiring the module.
 2. Cut the strip only at the marked copper pads.
 3. **Bring-up order:** test everything on the D1 mini's onboard LED (D4 / GPIO2, active-low) first,
    then wire the MOSFET, strip and 12 V adapter.
@@ -130,8 +132,8 @@ agent/
   uninstall.sh
   com.vokilam.mic-light.plist.template
 firmware/
-  platformio.ini      # or an Arduino IDE sketch
-  src/main.cpp
+  mic-light/
+    mic-light.ino     # built and flashed with arduino-cli
 PLAN.md
 README.md             # setup steps for a fresh Mac + flashing the D1 mini
 ```
@@ -177,7 +179,8 @@ Wave Link installed.
 
 ### Firmware (`firmware/`)
 
-- Arduino framework for ESP8266 via PlatformIO, or the Arduino IDE.
+- Arduino framework for ESP8266 (`esp8266:esp8266` core), built and flashed with
+  **arduino-cli** from the terminal. Board: `esp8266:esp8266:d1_mini`.
 - Wi-Fi turned off (`WiFi.mode(WIFI_OFF)`), since it isn't needed.
 - Read serial lines; `L` → strip on at the configured brightness (fade ~150 ms), `M` → off.
 - No line for 5 s → off.
@@ -207,15 +210,116 @@ Wave Link installed.
 4. **Cleanup:** remove the Wave Link web page and bridge, write the README for setting up the
    other Mac.
 
-## Shopping list
+## Parts status (2026-12-13)
 
-Already owned: Wemos D1 mini, 12 V 2835 and 3528 strips.
+Everything is bought or owned. Nothing is left to order.
 
-- 12 V DC adapter, ≥ 0.5 A, barrel plug (skip if a strip adapter is available).
-- Female barrel jack with screw terminals, matching the plug (usually 5.5 × 2.1 mm).
-- Logic-level MOSFET: AO3400 or D4184 module, or a bare IRLZ44N + 10 kΩ resistor.
-- A few wires (and solder, or a mini breadboard for bench testing).
-- USB-A → USB-C **data** cable (see the CC-resistor note under Parts for why not C → C).
+- Owned: Wemos D1 mini, 12 V 2835 and 3528 strips, barrel jacks, wires, cables.
+- Bought on Rozetka (seller НаноХАБ):
+  - [**D4184 load-control module, 0–36 V**](https://rozetka.com.ua/ua/aksessuari-dlya-nizkovoltnogo-i-shchitovogo-oborudovaniya-148737082/p538488509/)
+    (board marked **XY-MOS**). Two D4184 MOSFETs in parallel, which is far more than 0.2 A needs.
+    - Screw terminals **VIN+ / VIN−** (12 V in) and **OUT+ / OUT−** (to the strip).
+    - Pins **TRIG/PWM** and **GND** (control from the D1 mini). An onboard LED shows when
+      the output is on.
+    - Switches the negative side: OUT+ is tied to VIN+, and OUT− is switched.
+  - [**12 V 1 A power adapter**](https://rozetka.com.ua/ua/aksessuari-dlya-nizkovoltnogo-i-shchitovogo-oborudovaniya-148736901/p538487644/)
+    with a barrel plug (likely 5.5 × 2.1 mm). 1 A is 5× what 20 cm of strip draws.
+
+## Next steps
+
+Do these in order. Steps 2–4 need only the D1 mini and a USB cable, so they can start before
+any soldering. Don't connect 12 V until step 5.
+
+### 1. Check the parts (5 min)
+
+- ~~Check that the adapter's plug fits your barrel jack.~~ Done (2026-12-13): it fits.
+- No multimeter needed. The D1 mini's ground goes straight to the module's **VIN−** screw
+  terminal (step 5), so the shared ground doesn't depend on the module's internal GND link.
+
+### 2. Check the D1 mini's USB chip (5 min)
+
+1. Plug the D1 mini into the Mac with the **USB-A → USB-C data** cable (through a USB-C-to-A
+   adapter on the Mac if needed, or into the monitor's USB-A port).
+2. Run `ls /dev/cu.*`. A new `/dev/cu.usbserial-…` or `/dev/cu.wchusbserial-…` should appear.
+3. Run `system_profiler SPUSBDataType | grep -iE -A2 'ch34|cp210|serial'` to see the chip.
+4. If nothing appears: try another cable first (it's likely charge-only), then an A → C cable
+   instead of C → C. Only then look for a CH340 / CP2102 driver.
+
+### 3. Install the firmware toolchain and flash a test (15 min)
+
+Use **arduino-cli**, so flashing runs from the terminal (Claude can drive it) without an IDE.
+
+```sh
+brew install arduino-cli
+arduino-cli config init
+arduino-cli config add board_manager.additional_urls \
+  https://arduino.esp8266.com/stable/package_esp8266com_index.json
+arduino-cli core update-index
+arduino-cli core install esp8266:esp8266
+arduino-cli board list          # should list the D1 mini's /dev/cu.* port
+```
+
+Then ask Claude to write `firmware/mic-light/mic-light.ino` and flash it:
+
+```sh
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/mic-light
+arduino-cli upload  --fqbn esp8266:esp8266:d1_mini -p /dev/cu.usbserial-XXXX firmware/mic-light
+arduino-cli monitor -p /dev/cu.usbserial-XXXX -c baudrate=115200   # expect "MICLIGHT 1"
+```
+
+In the monitor, type `L` → the onboard LED turns on; `M` → off; stop typing → off after 5 s.
+
+### 4. Mac agent (milestones 1 and 2)
+
+Ask Claude to write `agent/` (see *Mac agent* and *Auto-start* above), then:
+
+1. Run `node agent/agent.js` in a terminal. Tap the mic: the log shows live / muted, and the
+   onboard LED follows.
+2. Run `./agent/install.sh`. Check that it still works when started by launchd
+   (`tail -f ~/Library/Logs/mic-light.log`), with no Microphone permission prompt.
+3. Test: Mac sleep/wake, reboot, mic unplug, D1 mini unplug/replug, monitor sleep (if plugged
+   into the monitor). The LED should end up correct each time, or off within ~5 s.
+
+### 5. Wire the strip (milestone 3, 30 min)
+
+Unplug the 12 V adapter and the D1 mini's USB while wiring.
+
+```text
+12 V adapter ─► barrel jack  + ──► module VIN+
+                             − ──► module VIN−  ◄── D1 mini G   (both wires in one screw)
+strip +  (12V pad) ──────────────► module OUT+
+strip −  (GND pad) ──────────────► module OUT−
+D1 mini D5 ──────────────────────► module TRIG/PWM
+                                   module GND pin: leave empty
+```
+
+No multimeter is needed for any of this.
+
+1. Cut the strip to 8 segments (24 LEDs) at the copper pads, and solder two wires to the
+   `+12V` and `GND` (or `−`) pads at one end. Mark the + wire (red, or a knot).
+2. **Barrel jack polarity, without a multimeter:**
+   - Read the + / − markings on the jack, and the polarity symbol on the adapter's label
+     (almost always centre-positive).
+   - Then check with the strip: connect the strip's wires straight to the jack (no module), and
+     plug in the adapter for a second. If the strip lights, the jack's + / − are the way round
+     you have them; mark them. If it stays dark, swap the wires and try again. A reversed strip
+     just stays dark and isn't harmed.
+3. **First power-up:** wire the strip through the module as in the diagram, with the D1 mini
+   not wired yet, and connect the 12 V adapter. The strip must stay off. If it lights, unplug
+   and recheck the wiring.
+4. **Manual on test:** put the D1 mini's G wire into the VIN− screw, plug the D1 mini into USB, and briefly touch
+   a wire from the D1 mini's **3V3** pin to TRIG/PWM. The strip and the module's LED turn on.
+   If they stay on briefly after you let go, the input is just floating. That stops once D5
+   drives it.
+5. Wire D5 → TRIG/PWM. Tap the mic and watch the strip follow.
+6. Tune brightness in the firmware (PWM value), and check the module and strip stay cool after
+   10 minutes on.
+
+### 6. Mount and clean up (milestone 4)
+
+- Mount the strip at the desk; keep the module and D1 mini in a small box or heat-shrink so
+  nothing shorts.
+- Remove the Wave Link page and bridge; write the README for setting up the other Mac.
 
 ## Future option: Wi-Fi
 
