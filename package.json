@@ -11,6 +11,8 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "koffi": "^3.5.0",
+    "serialport": "^13.0.0",
     "ws": "^8.23.0"
   }
 }

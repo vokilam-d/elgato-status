@@ -4,7 +4,9 @@ Goal: a 12 V LED strip at the desk that lights up when the Elgato Wave:3 mic is 
 (not muted), driven by a Wemos D1 mini over USB, with nothing to start manually on the Mac after
 a reboot.
 
-**Status (2026-12-13):** all parts in hand. Start at [Next steps](#next-steps).
+**Status (2026-12-13):** steps 1–4 done on the bench Mac: the firmware and the auto-starting
+agent work, and the board's LED follows the mic. Next: step 5, wiring the strip. See
+[Next steps](#next-steps).
 
 **Bench Mac vs target Mac.** Bring-up (steps 2–5) runs on a **different MacBook** (Intel, Touch
 Bar, macOS 15), not the Mac the light will be used with. What carries over and what doesn't:
@@ -137,7 +139,9 @@ This works, and puts the cable at the desk. Notes:
 ```text
 agent/
   agent.js            # CoreAudio read loop + serial writer
+  coreaudio.js        # koffi bindings: find the mic by name, read its input mute flag
   config.json         # mic name match, serial port pattern, heartbeat interval
+  mic-light           # launcher the LaunchAgent runs (so macOS shows "mic-light", not "node")
   install.sh          # writes + loads the LaunchAgent using the absolute path of `node`
   uninstall.sh
   com.vokilam.mic-light.plist.template
@@ -190,6 +194,14 @@ Wave Link installed.
   node installed via nvm (as on this Mac) isn't on its `PATH`.
 - Write `~/Library/LaunchAgents/com.vokilam.mic-light.plist` with `RunAtLoad` + `KeepAlive`, then
   `launchctl bootstrap gui/$(id -u) …`.
+- The plist runs `agent/mic-light`, a small unsigned launcher script that `exec`s node (path
+  passed in `MIC_LIGHT_NODE`). macOS names the background item after the program launchd
+  starts: with node directly, the notification and Login Items say "Software from Node.js
+  Foundation". With the launcher they say **"mic-light"**.
+  - Showing your own name as the developer would need a signing certificate (Apple Developer
+    ID), which isn't worth it here.
+- `install.sh` waits for the old copy to stop before loading the new one. Loading too early
+  fails with `Bootstrap failed: 5`.
 - Setup on the other Mac: `git clone` → `npm install` → `./agent/install.sh`. Nothing manual
   after reboots.
 - If node is upgraded or moved (e.g. a new nvm version), re-run `install.sh`.
@@ -207,11 +219,10 @@ Wave Link installed.
 
 ## Risks to check first
 
-1. **Mute property from a LaunchAgent.** The test reads worked from Terminal. Check that a
-   launchd-run node can read the mute flag without a Microphone permission prompt. Reading a
-   device property shouldn't need it, but verify.
-2. **Serial port from a LaunchAgent.** Serial ports have no macOS privacy prompt, but confirm
-   the port can be opened and survives Mac sleep/wake and monitor sleep.
+1. ~~**Mute property from a LaunchAgent.**~~ Resolved (2026-12-13, bench Mac): the launchd-run
+   agent reads the mute flag with no Microphone permission prompt.
+2. ~~**Serial port from a LaunchAgent.**~~ Resolved (2026-12-13, bench Mac): the port opens
+   from launchd, and the agent reconnects after Mac sleep/wake, monitor sleep and a replug.
 3. ~~**The D1 mini's USB chip.**~~ Resolved (2026-12-13): it's an **FTDI FT232R**, supported
    by macOS out of the box. It shows up through the monitor's hub as
    `/dev/cu.usbserial-A5069RR4`.
@@ -330,14 +341,30 @@ bench. Set it to `false` once the strip is wired if the blue glow shows.
 
 ### 4. Mac agent (milestones 1 and 2)
 
-Ask Claude to write `agent/` (see *Mac agent* and *Auto-start* above), then:
+`agent/` is written (see *Mac agent* and *Auto-start* above). Progress on the bench Mac
+(2026-12-13):
 
-1. Run `node agent/agent.js` in a terminal. Tap the mic: the log shows live / muted, and the
-   onboard LED follows.
-2. Run `./agent/install.sh`. Check that it still works when started by launchd
-   (`tail -f ~/Library/Logs/mic-light.log`), with no Microphone permission prompt.
-3. Test: Mac sleep/wake, reboot, mic unplug, D1 mini unplug/replug, monitor sleep (if plugged
-   into the monitor). The LED should end up correct each time, or off within ~5 s.
+1. ✅ `node agent/agent.js` by hand: it finds the `Elgato Wave:3`, connects to the board in
+   ~2 s (`?` handshake), and the onboard LED follows mic taps.
+2. ✅ `./agent/install.sh`: it runs under launchd, reads the mute flag and holds the port
+   (`tail -f ~/Library/Logs/mic-light.log`). After a `kill -9`, launchd restarted it and it
+   reconnected within ~3 s.
+   - `npm install` warns that serialport's install script wasn't run. That's fine: the
+     prebuilt binary loads without it.
+3. ✅ Mac sleep/wake, reboot, mic unplug, D1 mini unplug/replug and monitor sleep all pass:
+   the LED ends up correct each time, or off within ~5 s.
+   - **Mic replug:** it comes back with a new CoreAudio ID (seen 137 → 170 → 130), and the
+     agent finds it within 3 s.
+   - **Board unplug and monitor sleep:** each logs `light disconnected`, then
+     `light connected` once the port is back.
+   - **Reboot:** the agent starts at login, not at boot. From its start, it takes ~3 s to find
+     the mic and ~2.5 s more to connect to the board (the board resets on port open). Fine
+     as is. If it ever feels slow, lower `deviceLookupMs` in `config.json`.
+   - No Microphone permission prompt. The only prompt is macOS's one-time "Background Items
+     Added: mic-light" notification at install.
+
+Milestones 1 and 2 are done. Risks 1 and 2 are cleared: the mute flag can be read from launchd,
+and the serial port survives sleep and monitor sleep.
 
 ### 5. Wire the strip (milestone 3, 30 min)
 

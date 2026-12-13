@@ -1,0 +1,9 @@
+{
+  "micNamePrefix": "Elgato Wave:3",
+  "portPattern": "^/dev/cu\\.(usbserial|wchusbserial)",
+  "baudRate": 115200,
+  "pollMs": 150,
+  "heartbeatMs": 1000,
+  "deviceLookupMs": 3000,
+  "portRetryMs": 3000
+}
