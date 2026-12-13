@@ -6,6 +6,15 @@ a reboot.
 
 **Status (2026-12-13):** all parts in hand. Start at [Next steps](#next-steps).
 
+**Bench Mac vs target Mac.** Bring-up (steps 2–5) runs on a **different MacBook** (Intel, Touch
+Bar, macOS 15), not the Mac the light will be used with. What carries over and what doesn't:
+
+- **Carries over:** the board, its firmware, and its port name (`/dev/cu.usbserial-A5069RR4`
+  comes from the FT232R's own serial number, so it's the same on any Mac).
+- **Redo on the target Mac:** `git clone` → `npm install` → `./agent/install.sh`, then repeat the
+  step 4 checks there (mute reading from launchd, sleep/wake, reboot, its own USB ports or hub).
+- **Not needed on the target Mac:** arduino-cli, unless the firmware is re-flashed from there.
+
 ## What we already know (tested on this Mac, 2026-11-21)
 
 - macOS itself exposes the Wave:3 hardware mute (tapping the top of the mic) as the standard
@@ -78,8 +87,9 @@ a reboot.
   - Avoid: **IRF520** modules, which barely turn on from the ESP8266's 3.3 V.
 - **USB-C data cable** from the D1 mini to the Mac or monitor (some cheap cables are
   charge-only).
-  - **USB-A → USB-C** into one of the monitor's USB-A ports is the safest choice.
-  - Many cheap USB-C D1 mini boards lack the CC resistors that a USB-C port needs before it
+  - **Decided (2026-12-13): C → C data cable into the monitor's USB-C downstream port.** It's
+    the most convenient at the desk, and this board was tested to work there.
+  - In general, **USB-A → USB-C** is the safest choice, because many cheap USB-C D1 mini boards lack the CC resistors that a USB-C port needs before it
     supplies power. With a **C → C** cable from the Mac or monitor, such a board gets no power
     and doesn't show up. If that happens, switch to an A → C cable (or a USB-C-to-A adapter on
     the Mac side).
@@ -146,8 +156,14 @@ Wave Link installed.
 - Plain text lines at 115200 baud.
 - **Mac → light:** `L` (live) or `M` (muted). Sent on every change and repeated every 1 s as the
   heartbeat.
-- **Light → Mac:** `MICLIGHT 1` on boot. The agent uses it to confirm it opened the right port.
-  The board also prints boot noise at a different baud rate, which the agent ignores.
+- **Mac → light, extra:** `?` asks for the greeting. `B<0–1023>` sets the "on" brightness until
+  the next reset, for tuning without re-flashing (the board replies `B <n>`).
+- **Light → Mac:** `MICLIGHT 1`, sent on boot and in reply to `?`. The agent uses it to confirm
+  it opened the right port.
+  - The boot greeting is usually lost. Opening the port resets the board, and it prints the
+    greeting before the Mac side is at 115200 baud (seen on the bench). So after opening, the
+    agent waits ~1.5 s for the boot, sends `?`, and expects `MICLIGHT 1` back.
+  - The board also prints boot noise at a different baud rate, which the agent ignores.
 
 ### Mac agent (`agent/agent.js`)
 
@@ -158,8 +174,9 @@ Wave Link installed.
   - Poll the mute flag every ~150 ms. That's negligible CPU and avoids native callback threading.
   - If the mic is unplugged, send `M`.
 - **Serial port:**
-  - Find the D1 mini as `/dev/cu.usbserial-*` (macOS's built-in CH340 driver) or
-    `/dev/cu.wchusbserial-*` (vendor driver), and confirm it by the `MICLIGHT` greeting.
+  - Find the D1 mini as `/dev/cu.usbserial-*` and confirm it with `?` → `MICLIGHT 1`.
+    This board has an FTDI FT232R chip (macOS's built-in driver), so the port is
+    `/dev/cu.usbserial-A5069RR4`, the same on every plug (the suffix is the chip's serial number).
   - Use the `serialport` npm package, which ships prebuilt binaries, so no compiler is needed.
   - Keep the port open. Opening it resets the D1 mini through the DTR line, so it should only be
     opened once per connection.
@@ -184,7 +201,8 @@ Wave Link installed.
 - Wi-Fi turned off (`WiFi.mode(WIFI_OFF)`), since it isn't needed.
 - Read serial lines; `L` → strip on at the configured brightness (fade ~150 ms), `M` → off.
 - No line for 5 s → off.
-- Short double blink on boot, so you can tell it's alive without a permanent glow on the desk.
+- Double blink on boot (2 × 250 ms, ~1 s), so you can tell it's alive without a permanent glow on
+  the desk. It also happens each time the agent opens the port, since that resets the board.
 - Re-flashing goes over the same USB cable.
 
 ## Risks to check first
@@ -194,9 +212,9 @@ Wave Link installed.
    device property shouldn't need it, but verify.
 2. **Serial port from a LaunchAgent.** Serial ports have no macOS privacy prompt, but confirm
    the port can be opened and survives Mac sleep/wake and monitor sleep.
-3. **The D1 mini's USB chip.** Most use a CH340, which recent macOS supports out of the box.
-   Some clones use a CP2102 or another chip, which may need the vendor's driver. Check which one
-   shows up under `/dev/cu.*` when it's plugged in.
+3. ~~**The D1 mini's USB chip.**~~ Resolved (2026-12-13): it's an **FTDI FT232R**, supported
+   by macOS out of the box. It shows up through the monitor's hub as
+   `/dev/cu.usbserial-A5069RR4`.
 
 ## Milestones
 
@@ -238,6 +256,20 @@ any soldering. Don't connect 12 V until step 5.
 
 ### 2. Check the D1 mini's USB chip (5 min)
 
+**Done (2026-12-13).**
+
+- **Result:** the board has an **FTDI FT232R** chip, needs no driver, and appears as
+  `/dev/cu.usbserial-A5069RR4` when plugged into the U2720Q's USB-A port.
+- **USB-C works too:** it also shows up when plugged straight into the MacBook's USB-C port, and
+  into the U2720Q's USB-C downstream port.
+  So this board has the CC resistors (see *Parts*), and a USB-C → USB-C data cable is fine
+  with it.
+- **Gotcha:** two of the three cables tried were charge-only. The board's LED lit, but the Mac
+  saw nothing. To test a cable, plug an iPhone into the Mac with it: if the phone asks "Trust
+  this computer?", the cable carries data.
+
+The original steps, for reference:
+
 1. Plug the D1 mini into the Mac with the **USB-A → USB-C data** cable (through a USB-C-to-A
    adapter on the Mac if needed, or into the monitor's USB-A port).
 2. Run `ls /dev/cu.*`. A new `/dev/cu.usbserial-…` or `/dev/cu.wchusbserial-…` should appear.
@@ -247,10 +279,32 @@ any soldering. Don't connect 12 V until step 5.
 
 ### 3. Install the firmware toolchain and flash a test (15 min)
 
+**Done on the bench Mac (2026-12-13):**
+
+- arduino-cli 1.6.0 and the esp8266 core 3.1.2 are installed.
+- `firmware/mic-light/mic-light.ino` compiles and flashes (ESP8266EX, 4 MB flash).
+- The board answers `?` and `B<n>` over serial.
+- **Confirmed by eye:** the onboard LED follows `L` / `M` and turns off ~5 s after the last
+  line.
+- The boot double blink was too quick to see at 80 ms, so it was slowed to 2 × 250 ms.
+
 Use **arduino-cli**, so flashing runs from the terminal (Claude can drive it) without an IDE.
 
+**Installing it:** Homebrew no longer supports Intel Macs. `brew install arduino-cli` tries to
+build from source and fails, as it did on the bench Mac. On an Intel Mac, install Arduino's
+official prebuilt binary instead:
+
 ```sh
-brew install arduino-cli
+V=1.6.0   # latest at https://github.com/arduino/arduino-cli/releases
+curl -fsSLO https://github.com/arduino/arduino-cli/releases/download/v$V/arduino-cli_${V}_macOS_64bit.tar.gz
+curl -fsSLO https://github.com/arduino/arduino-cli/releases/download/v$V/${V}-checksums.txt
+grep macOS_64bit.tar.gz ${V}-checksums.txt | shasum -a 256 -c -
+mkdir -p ~/.local/bin && tar xzf arduino-cli_${V}_macOS_64bit.tar.gz -C ~/.local/bin arduino-cli
+```
+
+On an Apple Silicon Mac, `brew install arduino-cli` works. Then:
+
+```sh
 arduino-cli config init
 arduino-cli config add board_manager.additional_urls \
   https://arduino.esp8266.com/stable/package_esp8266com_index.json
@@ -259,15 +313,20 @@ arduino-cli core install esp8266:esp8266
 arduino-cli board list          # should list the D1 mini's /dev/cu.* port
 ```
 
-Then ask Claude to write `firmware/mic-light/mic-light.ino` and flash it:
+Build and flash `firmware/mic-light/mic-light.ino`:
 
 ```sh
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/mic-light
-arduino-cli upload  --fqbn esp8266:esp8266:d1_mini -p /dev/cu.usbserial-XXXX firmware/mic-light
-arduino-cli monitor -p /dev/cu.usbserial-XXXX -c baudrate=115200   # expect "MICLIGHT 1"
+arduino-cli upload  --fqbn esp8266:esp8266:d1_mini -p /dev/cu.usbserial-A5069RR4 firmware/mic-light
+arduino-cli monitor -p /dev/cu.usbserial-A5069RR4 -c baudrate=115200
 ```
 
-In the monitor, type `L` → the onboard LED turns on; `M` → off; stop typing → off after 5 s.
+In the monitor, type `?` → `MICLIGHT 1`; `L` → the onboard LED turns on; `M` → off; stop
+typing → off after 5 s. Close the monitor before flashing again (only one program can hold the
+port).
+
+`MIRROR_BOARD_LED` in the sketch makes the onboard LED follow the strip, which helps on the
+bench. Set it to `false` once the strip is wired if the blue glow shows.
 
 ### 4. Mac agent (milestones 1 and 2)
 
